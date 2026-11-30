@@ -14,7 +14,6 @@ form.addEventListener('submit', async (event) => {
   button.disabled = true;
 
   try {
-    // Send the long URL to the backend, which saves it in Redis.
     const response = await fetch('/api/shorten', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -29,15 +28,67 @@ form.addEventListener('submit', async (event) => {
     shortLink.textContent = data.shortUrl;
     resultBox.hidden = false;
   } catch (err) {
-    // textContent (not innerHTML) keeps the message safe from script injection.
     errorBox.textContent = err.message;
   } finally {
     button.disabled = false;
   }
 });
 
+// Copies text using the modern API when available (https or localhost),
+// otherwise falls back to a hidden textarea, which works on plain http too.
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (err) {
+      // fall through to the fallback below
+    }
+  }
+
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.select();
+  textarea.setSelectionRange(0, text.length);
+
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch (err) {
+    ok = false;
+  }
+  document.body.removeChild(textarea);
+  return ok;
+}
+
+// Highlights the short link so the user can press Ctrl+C if the button fails.
+function selectShortLink() {
+  const range = document.createRange();
+  range.selectNodeContents(shortLink);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
 copyBtn.addEventListener('click', async () => {
-  await navigator.clipboard.writeText(shortLink.href);
-  copyBtn.textContent = 'Copied!';
-  setTimeout(() => (copyBtn.textContent = 'Copy'), 1500);
+  const ok = await copyText(shortLink.href);
+  if (ok) {
+    copyBtn.textContent = 'Copied!';
+  } else {
+    selectShortLink();
+    copyBtn.textContent = 'Press Ctrl+C';
+  }
+  setTimeout(() => (copyBtn.textContent = 'Copy'), 2000);
+});
+
+shortLink.addEventListener('click', (event) => {
+  // Clicking the link selects it instead of opening it, so you can copy it.
+  // Remove this block if you want the link to open on click.
+  if (event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  selectShortLink();
 });
